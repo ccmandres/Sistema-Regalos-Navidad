@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { adminService } from '../services/adminService';
+import { descargarAuditoriaExcel } from '../utils/auditoriaExcel';
 import { useAuth } from '../hooks/useAuth';
 
 export default function VistaAdmin() {
@@ -13,6 +14,8 @@ export default function VistaAdmin() {
   const [beneficiariosTerritorio, setBeneficiariosTerritorio] = useState([]);
   const [loadingDetalle, setLoadingDetalle] = useState(false);
   const [busquedaDetalle, setBusquedaDetalle] = useState('');
+  const [exportandoAuditoria, setExportandoAuditoria] = useState(false);
+  const [mensajeAuditoria, setMensajeAuditoria] = useState(null);
 
   useEffect(() => {
     cargarDatosAdmin();
@@ -47,6 +50,24 @@ export default function VistaAdmin() {
     setTerritorioSeleccionado(null);
     setBeneficiariosTerritorio([]);
     setBusquedaDetalle('');
+  };
+
+  const exportarAuditoria = async () => {
+    setMensajeAuditoria(null);
+    setExportandoAuditoria(true);
+
+    try {
+      const registros = await adminService.obtenerAuditoria();
+      await descargarAuditoriaExcel(registros, profile?.nombre_completo);
+      setMensajeAuditoria({
+        tipo: 'exito',
+        texto: `Se descargó la auditoría con ${registros.length} eventos.`
+      });
+    } catch (err) {
+      setMensajeAuditoria({ tipo: 'error', texto: err.message });
+    } finally {
+      setExportandoAuditoria(false);
+    }
   };
 
   const beneficiariosFiltrados = beneficiariosTerritorio.filter(b => 
@@ -85,10 +106,33 @@ export default function VistaAdmin() {
             Supervisión global de territorios y control de la campaña navideña.
           </p>
         </div>
-        <div className="flex items-center bg-blue-50 border border-blue-100 px-4 py-2 rounded-xl">
-          <span className="text-[#004A87] font-semibold text-sm">👤 {profile?.nombre_completo || 'Administrador'}</span>
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="flex items-center bg-blue-50 border border-blue-100 px-4 py-2 rounded-xl">
+            <span className="text-[#004A87] font-semibold text-sm">👤 {profile?.nombre_completo || 'Administrador'}</span>
+          </div>
+          <button
+            type="button"
+            onClick={exportarAuditoria}
+            disabled={exportandoAuditoria}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-green-700 hover:bg-green-800 text-white font-bold text-sm shadow-sm disabled:opacity-60 disabled:cursor-wait"
+          >
+            {exportandoAuditoria ? 'Preparando Excel...' : 'Descargar auditoría Excel'}
+          </button>
         </div>
       </div>
+
+      <p className="text-sm text-gray-600">
+        La descarga incluye lo registrado actualmente en auditoría y puede contener datos personales. Confirma el formato oficial requerido y protege el archivo al compartirlo.
+      </p>
+
+      {mensajeAuditoria && (
+        <div
+          className={`p-4 rounded-xl border ${mensajeAuditoria.tipo === 'error' ? 'bg-red-50 border-red-200 text-red-800' : 'bg-green-50 border-green-200 text-green-800'}`}
+          role={mensajeAuditoria.tipo === 'error' ? 'alert' : 'status'}
+        >
+          {mensajeAuditoria.texto}
+        </div>
+      )}
 
       {territorioSeleccionado ? (
         /* VISTA DE DETALLE DE UN TERRITORIO */

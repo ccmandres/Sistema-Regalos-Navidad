@@ -1,18 +1,31 @@
 import { supabase } from "../lib/supabaseClient";
 
 export const beneficiariosService = {
-    // LISTAR: Obtiene la lista de beneficiarios asociados a un territorio_id específico desde la tabla 'beneficiarios'. Retorna un array de objetos con todos los campos. RLS de supabase, si el usuario es 'Dirigente de Juta de Vecinos', solo podrá ver los beneficiarios asociados a su territorio_id. Si el usuario es 'Administrador Municipal' o 'Operador Municipal', podrá ver todos los beneficiarios.
+    // LISTAR: Obtiene beneficiarios visibles según las políticas RLS; la paginación evita el límite máximo por consulta de Supabase.
 
     async getBeneficiarios() {
-        const { data, error } = await supabase
-            .from('beneficiarios')
-            .select(`*`)
-            .order('created_at', { ascending: false });
-        if (error) {
-            console.log(' Error al obtener la lista de beneficiarios:', error.message);
-            throw new Error('Error al obtener la lista de beneficiarios');
+        const pageSize = 1000;
+        const beneficiarios = [];
+        let desde = 0;
+
+        while (true) {
+            const { data, error } = await supabase
+                .from('beneficiarios')
+                .select('*')
+                .order('id', { ascending: true })
+                .range(desde, desde + pageSize - 1);
+
+            if (error) {
+                console.error('Error al obtener la lista de beneficiarios:', error.message);
+                throw new Error(`Error al obtener la lista de beneficiarios: ${error.message}`);
+            }
+
+            beneficiarios.push(...data);
+            if (data.length < pageSize) break;
+            desde += pageSize;
         }
-        return data;
+
+        return beneficiarios;
     },
 
     // BUSCAR: Buscar a un menor o tutor por RUT o nombre en tiempo real desde la tabla 'beneficiarios'. Retorna un array de objetos con todods los campos. RLS de supabase, si el usuario es 'Dirigente de Juta de Vecinos', solo podrá ver los beneficiarios asociados a su territorio_id. Si el usuario es 'Administrador Municipal' o 'Operador Municipal', podrá ver todos los beneficiarios.

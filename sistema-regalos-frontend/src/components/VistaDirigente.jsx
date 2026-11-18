@@ -4,6 +4,9 @@ import { beneficiariosService } from '../services/beneficiariosService';
 import { formatearRut, validarRut } from '../utils/rutUtils';
 import { useAuth } from '../hooks/useAuth';
 
+const esNombreValido = (nombre) =>
+  /\p{L}/u.test(nombre) && /^[\p{L}\s'’-]+$/u.test(nombre);
+
 export default function VistaDirigente() {
   const { profile } = useAuth();
   const [beneficiarios, setBeneficiarios] = useState([]);
@@ -80,6 +83,16 @@ const calcularEdadYRango = (fechaNacimiento) => {
     e.preventDefault();
     setFormError(null);
 
+    const camposNombre = [
+      { valor: formData.nombres, etiqueta: 'Nombres del menor' },
+      { valor: formData.apellidos, etiqueta: 'Apellidos del menor' },
+      { valor: formData.nombre_adulto_responsable, etiqueta: 'Nombre del tutor o responsable' }
+    ];
+    const nombreInvalido = camposNombre.find(({ valor }) => !esNombreValido(valor));
+    if (nombreInvalido) {
+      return setFormError(`${nombreInvalido.etiqueta}: usa solo letras, espacios, guiones o apóstrofes.`);
+    }
+
     if (!validarRut(formData.rut_menor)) return setFormError("El RUT del menor es inválido.");
     if (!validarRut(formData.rut_adulto_responsable)) return setFormError("El RUT del adulto responsable es inválido.");
 
@@ -130,6 +143,12 @@ const calcularEdadYRango = (fechaNacimiento) => {
   // Clases CSS reutilizables para el formulario
   const inputClass = "w-full px-4 py-2.5 rounded-lg border border-gray-300 bg-gray-50 focus:bg-white focus:ring-2 focus:ring-[#004A87] focus:border-transparent transition-all duration-200 outline-none";
   const labelClass = "block text-sm font-semibold text-gray-700 mb-1.5";
+  const erroresNombre = {
+    nombres: Boolean(formData.nombres) && !esNombreValido(formData.nombres),
+    apellidos: Boolean(formData.apellidos) && !esNombreValido(formData.apellidos),
+    nombre_adulto_responsable: Boolean(formData.nombre_adulto_responsable) && !esNombreValido(formData.nombre_adulto_responsable)
+  };
+  const mensajeErrorNombre = 'No incluyas números; usa solo letras, espacios, guiones o apóstrofes.';
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">
@@ -220,11 +239,13 @@ const calcularEdadYRango = (fechaNacimiento) => {
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className={labelClass}>Nombres</label>
-                    <input type="text" required placeholder="Ej. Juan Andrés" value={formData.nombres} onChange={(e) => setFormData({...formData, nombres: e.target.value})} className={inputClass} />
+                    <input type="text" required placeholder="Ej. Juan Andrés" value={formData.nombres} onChange={(e) => setFormData({...formData, nombres: e.target.value})} aria-invalid={erroresNombre.nombres} className={`${inputClass} ${erroresNombre.nombres ? 'border-red-500 focus:ring-red-500' : ''}`} />
+                    {erroresNombre.nombres && <p className="mt-1 text-sm text-red-600">{mensajeErrorNombre}</p>}
                   </div>
                   <div>
                     <label className={labelClass}>Apellidos</label>
-                    <input type="text" required placeholder="Ej. Pérez Soto" value={formData.apellidos} onChange={(e) => setFormData({...formData, apellidos: e.target.value})} className={inputClass} />
+                    <input type="text" required placeholder="Ej. Pérez Soto" value={formData.apellidos} onChange={(e) => setFormData({...formData, apellidos: e.target.value})} aria-invalid={erroresNombre.apellidos} className={`${inputClass} ${erroresNombre.apellidos ? 'border-red-500 focus:ring-red-500' : ''}`} />
+                    {erroresNombre.apellidos && <p className="mt-1 text-sm text-red-600">{mensajeErrorNombre}</p>}
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
@@ -258,7 +279,8 @@ const calcularEdadYRango = (fechaNacimiento) => {
                   </div>
                   <div>
                     <label className={labelClass}>Nombre Completo</label>
-                    <input type="text" required placeholder="Ej. María Soto González" value={formData.nombre_adulto_responsable} onChange={(e) => setFormData({...formData, nombre_adulto_responsable: e.target.value})} className={inputClass} />
+                    <input type="text" required placeholder="Ej. María Soto González" value={formData.nombre_adulto_responsable} onChange={(e) => setFormData({...formData, nombre_adulto_responsable: e.target.value})} aria-invalid={erroresNombre.nombre_adulto_responsable} className={`${inputClass} ${erroresNombre.nombre_adulto_responsable ? 'border-red-500 focus:ring-red-500' : ''}`} />
+                    {erroresNombre.nombre_adulto_responsable && <p className="mt-1 text-sm text-red-600">{mensajeErrorNombre}</p>}
                   </div>
                 </div>
               </div>
