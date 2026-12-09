@@ -1,54 +1,85 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { adminService } from '../services/adminService';
 import { descargarAuditoriaExcel } from '../utils/auditoriaExcel';
+import { filtrarPorBusqueda, puedeEditarse, reemplazarRegistro } from '../utils/beneficiarioUtils';
 import { useAuth } from '../hooks/useAuth';
+import { EstadoBadge } from './EstadoBadge';
+import { BotonEditar } from './BotonEditar';
+import { ModalEditarBeneficiario } from './ModalEditarBeneficiario';
+import { PantallaCarga, Spinner } from './Spinner';
 
 export default function VistaAdmin() {
   const { profile } = useAuth();
-  
-  // Estados para Territorios
+
   const [resumenTerritorios, setResumenTerritorios] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [territorioSeleccionado, setTerritorioSeleccionado] = useState(null);
   const [beneficiariosTerritorio, setBeneficiariosTerritorio] = useState([]);
   const [loadingDetalle, setLoadingDetalle] = useState(false);
+  const [errorDetalle, setErrorDetalle] = useState(null);
   const [busquedaDetalle, setBusquedaDetalle] = useState('');
   const [exportandoAuditoria, setExportandoAuditoria] = useState(false);
   const [mensajeAuditoria, setMensajeAuditoria] = useState(null);
+  const [editando, setEditando] = useState(null);
 
   useEffect(() => {
-    cargarDatosAdmin();
+    let activo = true;
+    adminService.obtenerResumenGeneral()
+      .then((resumen) => {
+        if (activo) setResumenTerritorios(resumen);
+      })
+      .catch((err) => {
+        if (activo) setError(err.message);
+      })
+      .finally(() => {
+        if (activo) setLoading(false);
+      });
+
+    return () => {
+      activo = false;
+    };
   }, []);
 
-  const cargarDatosAdmin = async () => {
-    try {
-      setLoading(true);
-      const resumen = await adminService.obtenerResumenGeneral();
-      setResumenTerritorios(resumen);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
+  const territorioId = territorioSeleccionado?.id ?? null;
+
+  useEffect(() => {
+    if (!territorioId) return undefined;
+
+    // 'activo' descarta respuestas de un territorio anterior si el usuario cambia rápido de selección.
+    let activo = true;
+    adminService.obtenerBeneficiariosPorTerritorio(territorioId)
+      .then((lista) => {
+        if (activo) setBeneficiariosTerritorio(lista);
+      })
+      .catch((err) => {
+        if (activo) setErrorDetalle(err.message);
+      })
+      .finally(() => {
+        if (activo) setLoadingDetalle(false);
+      });
+
+    return () => {
+      activo = false;
+    };
+  }, [territorioId]);
+
+  const seleccionarTerritorio = (territorio) => {
+    setBeneficiariosTerritorio([]);
+    setErrorDetalle(null);
+    setLoadingDetalle(true);
+    setTerritorioSeleccionado(territorio);
   };
 
-  const seleccionarTerritorio = async (terr) => {
-    try {
-      setTerritorioSeleccionado(terr);
-      setLoadingDetalle(true);
-      const lista = await adminService.obtenerBeneficiariosPorTerritorio(terr.id);
-      setBeneficiariosTerritorio(lista);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoadingDetalle(false);
-    }
+  const guardarEdicion = (actualizado) => {
+    setBeneficiariosTerritorio((actuales) => reemplazarRegistro(actuales, actualizado));
+    setEditando(null);
   };
 
   const volverAlResumen = () => {
     setTerritorioSeleccionado(null);
     setBeneficiariosTerritorio([]);
+    setErrorDetalle(null);
     setBusquedaDetalle('');
   };
 
@@ -70,20 +101,15 @@ export default function VistaAdmin() {
     }
   };
 
-  const beneficiariosFiltrados = beneficiariosTerritorio.filter(b => 
-    b.rut_menor.includes(busquedaDetalle) || 
-    b.rut_adulto_responsable.includes(busquedaDetalle) ||
-    `${b.nombres} ${b.apellidos}`.toLowerCase().includes(busquedaDetalle.toLowerCase())
+  const beneficiariosFiltrados = useMemo(
+    () => filtrarPorBusqueda(beneficiariosTerritorio, busquedaDetalle),
+    [beneficiariosTerritorio, busquedaDetalle]
   );
 
   const totalComuna = resumenTerritorios.reduce((acc, curr) => acc + curr.totalInscritos, 0);
   const totalEntregadosComuna = resumenTerritorios.reduce((acc, curr) => acc + curr.totalEntregados, 0);
 
-  if (loading) return (
-    <div className="flex justify-center items-center h-64">
-      <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#004A87]"></div>
-    </div>
-  );
+  if (loading) return <PantallaCarga />;
 
   if (error) return (
     <div className="max-w-3xl mx-auto mt-8 bg-red-50 border-l-4 border-red-500 p-4 rounded-md shadow-sm">
@@ -172,7 +198,11 @@ export default function VistaAdmin() {
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
             {loadingDetalle ? (
               <div className="flex justify-center items-center py-20">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#004A87]"></div>
+                <Spinner tamano="md" />
+              </div>
+            ) : errorDetalle ? (
+              <div className="p-6 text-red-700 bg-red-50" role="alert">
+                No se pudo cargar el listado del territorio: {errorDetalle}
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -183,12 +213,13 @@ export default function VistaAdmin() {
                       <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase">Edad / Rango</th>
                       <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase">Tutor Responsable</th>
                       <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase text-center">Estado</th>
+                      <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase text-center">Acciones</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
                     {beneficiariosFiltrados.length === 0 ? (
                       <tr>
-                        <td colSpan="4" className="px-6 py-12 text-center text-gray-500">
+                        <td colSpan="5" className="px-6 py-12 text-center text-gray-500">
                           No se encontraron menores inscritos en este territorio.
                         </td>
                       </tr>
@@ -208,11 +239,14 @@ export default function VistaAdmin() {
                             <div className="text-xs text-gray-400 font-mono">{b.rut_adulto_responsable}</div>
                           </td>
                           <td className="px-6 py-4 text-center">
-                            <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold ${
-                              b.estado === 'Entregado' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'
-                            }`}>
-                              {b.estado || 'Inscrito'}
-                            </span>
+                            <EstadoBadge estado={b.estado} />
+                          </td>
+                          <td className="px-6 py-4 text-center">
+                            {puedeEditarse(b) ? (
+                              <BotonEditar onClick={() => setEditando(b)} />
+                            ) : (
+                              <span className="text-xs text-gray-400">Entregado</span>
+                            )}
                           </td>
                         </tr>
                       ))
@@ -294,6 +328,13 @@ export default function VistaAdmin() {
         </div>
       )}
 
+      {editando && (
+        <ModalEditarBeneficiario
+          beneficiario={editando}
+          onGuardado={guardarEdicion}
+          onCerrar={() => setEditando(null)}
+        />
+      )}
     </div>
   );
 }

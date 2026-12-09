@@ -1,85 +1,71 @@
 import { supabase } from '../lib/supabaseClient';
+import { ESTADOS } from '../constants/dominio';
+import { beneficiariosService } from './beneficiariosService';
+
+const TAMANO_PAGINA = 1000;
 
 export const adminService = {
-    async obtenerAuditoria() {
-        const pageSize = 1000;
-        const registros = [];
-        let offset = 0;
+  // Descarga todos los eventos de auditoría mediante la función segura de exportación.
+  async obtenerAuditoria() {
+    const registros = [];
 
-        while (true) {
-            const { data, error } = await supabase.rpc('admin_exportar_auditoria', {
-                p_limit: pageSize,
-                p_offset: offset
-            });
+    for (let offset = 0; ; offset += TAMANO_PAGINA) {
+      const { data, error } = await supabase.rpc('admin_exportar_auditoria', {
+        p_limit: TAMANO_PAGINA,
+        p_offset: offset
+      });
 
-            if (error) {
-                if (error.code === 'PGRST202' || error.code === '42883') {
-                    throw new Error('La función de exportación aún no está instalada. Aplica la migración de auditoría en Supabase.');
-                }
-                if (error.code === '42501') {
-                    throw new Error('Solo una cuenta Administrador Municipal puede descargar la auditoría.');
-                }
-                throw new Error(`No se pudo consultar la auditoría: ${error.message}`);
-            }
-
-            registros.push(...(data || []));
-            if (!data || data.length < pageSize) break;
-            offset += pageSize;
+      if (error) {
+        if (error.code === 'PGRST202' || error.code === '42883') {
+          throw new Error('La función de exportación aún no está instalada. Aplica la migración de auditoría en Supabase.');
         }
-
-        return registros;
-    },
-
-    // Obtener todos los territorios de la comuna
-    async obtenerTerritorios() {
-        const { data, error } = await supabase
-            .from('territorios')
-            .select('*')
-            .order('nombre_jjvv', { ascending: true });
-        
-        if (error) throw new Error(error.message);
-        return data;
-    },
-
-    // Obtener un resumen global y estadísticas por territorio
-    async obtenerResumenGeneral() {
-        try {
-            const territorios = await this.obtenerTerritorios();
-
-            const { data: beneficiarios, error: benError } = await supabase
-                .from('beneficiarios')
-                .select('id, territorio_id, rango_etario, estado');
-
-            if (benError) throw new Error(benError.message);
-
-            const resumen = territorios.map(terr => {
-                const inscritosTerritorio = beneficiarios.filter(b => b.territorio_id === terr.id);
-                const entregados = inscritosTerritorio.filter(b => b.estado === 'Entregado').length;
-
-                return {
-                    ...terr,
-                    nombre: terr.nombre_jjvv,
-                    totalInscritos: inscritosTerritorio.length,
-                    totalEntregados: entregados
-                };
-            });
-
-            return resumen;
-        } catch (error) {
-            console.error("Error al obtener resumen comunal:", error.message);
-            throw error;
+        if (error.code === '42501') {
+          throw new Error('Solo una cuenta Administrador Municipal puede descargar la auditoría.');
         }
-    },
+        throw new Error(`No se pudo consultar la auditoría: ${error.message}`);
+      }
 
-    // Obtener beneficiarios específicos de un territorio seleccionado
-    async obtenerBeneficiariosPorTerritorio(territorioId) {
-        const { data, error } = await supabase
-            .from('beneficiarios')
-            .select('*')
-            .eq('territorio_id', territorioId)
-            .order('apellidos', { ascending: true });
-
-        if (error) throw new Error(error.message);
-        return data;
+      registros.push(...(data || []));
+      if (!data || data.length < TAMANO_PAGINA) break;
     }
+
+    return registros;
+  },
+
+  async obtenerTerritorios() {
+    const { data, error } = await supabase
+      .from('territorios')
+      .select('id, nombre_jjvv, numero_territorio')
+      .order('numero_territorio', { ascending: true });
+
+    if (error) throw new Error(`No se pudieron obtener los territorios: ${error.message}`);
+    return data;
+  },
+
+  // Resumen por territorio: total de inscritos y de entregados.
+  async obtenerResumenGeneral() {
+    const [territorios, beneficiarios] = await Promise.all([
+      this.obtenerTerritorios(),
+      beneficiariosService.getBeneficiarios({ columnas: 'territorio_id, estado' })
+    ]);
+
+    const conteos = new Map();
+    for (const { territorio_id: territorioId, estado } of beneficiarios) {
+      const actual = conteos.get(territorioId) ?? { totalInscritos: 0, totalEntregados: 0 };
+      actual.totalInscritos += 1;
+      if (estado === ESTADOS.ENTREGADO) actual.totalEntregados += 1;
+      conteos.set(territorioId, actual);
+    }
+
+    return territorios.map((territorio) => ({
+      ...territorio,
+      nombre: territorio.nombre_jjvv,
+      ...(conteos.get(territorio.id) ?? { totalInscritos: 0, totalEntregados: 0 })
+    }));
+  },
+
+  async obtenerBeneficiariosPorTerritorio(territorioId) {
+    const lista = await beneficiariosService.getBeneficiarios({ territorioId });
+    return lista.sort((a, b) => a.apellidos.localeCompare(b.apellidos, 'es'));
+  }
 };

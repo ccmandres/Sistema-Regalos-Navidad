@@ -1,7 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { operadorService } from '../services/operadorService';
-import { detectarDuplicados, esObservado, esPendiente, normalizarEstado } from '../utils/operadorUtils';
+import { detectarDuplicados, esPendiente, filtrarPorBusqueda, formatearFecha, normalizarEstado, reemplazarRegistro } from '../utils/beneficiarioUtils';
+import { ESTADOS } from '../constants/dominio';
+import { EstadoBadge } from './EstadoBadge';
+import { BotonEditar } from './BotonEditar';
+import { ModalEditarBeneficiario } from './ModalEditarBeneficiario';
+import { PanelEntrega } from './PanelEntrega';
+import { PantallaCarga } from './Spinner';
+
+const PESTANAS = [
+  { id: 'revision', etiqueta: 'Revisión de inscripciones' },
+  { id: 'entrega', etiqueta: 'Entrega de regalos' }
+];
 
 const filtros = [
   { id: 'todos', etiqueta: 'Todos' },
@@ -12,18 +23,8 @@ const filtros = [
   { id: 'duplicados', etiqueta: 'Posibles duplicados' }
 ];
 
-const formatearFecha = (fecha) => {
-  if (!fecha) return 'Sin fecha';
-  const valor = new Date(fecha);
-  return Number.isNaN(valor.getTime()) ? 'Sin fecha' : valor.toLocaleDateString('es-CL');
-};
-
-const clasesEstado = (estado) => {
-  if (estado === 'Validado') return 'bg-green-100 text-green-800 border-green-200';
-  if (estado === 'Observado') return 'bg-red-100 text-red-800 border-red-200';
-  if (estado === 'Entregado') return 'bg-blue-100 text-blue-800 border-blue-200';
-  return 'bg-amber-100 text-amber-800 border-amber-200';
-};
+const contarEstado = (registros, estado) =>
+  registros.filter((registro) => normalizarEstado(registro.estado) === estado).length;
 
 export default function VistaOperador() {
   const { profile } = useAuth();
@@ -36,6 +37,8 @@ export default function VistaOperador() {
   const [busqueda, setBusqueda] = useState('');
   const [filtroEstado, setFiltroEstado] = useState('pendientes');
   const [filtroTerritorio, setFiltroTerritorio] = useState('todos');
+  const [pestana, setPestana] = useState('revision');
+  const [editando, setEditando] = useState(null);
 
   useEffect(() => {
     let activo = true;
@@ -89,38 +92,29 @@ export default function VistaOperador() {
 
   const resumen = useMemo(() => ({
     total: beneficiarios.length,
-    pendientes: beneficiarios.filter((beneficiario) => esPendiente(beneficiario.estado)).length,
-    validados: beneficiarios.filter((beneficiario) => normalizarEstado(beneficiario.estado) === 'Validado').length,
-    observados: beneficiarios.filter((beneficiario) => esObservado(beneficiario.estado)).length,
-    entregados: beneficiarios.filter((beneficiario) => normalizarEstado(beneficiario.estado) === 'Entregado').length,
+    pendientes: contarEstado(beneficiarios, ESTADOS.REGISTRADO),
+    validados: contarEstado(beneficiarios, ESTADOS.VALIDADO),
+    observados: contarEstado(beneficiarios, ESTADOS.OBSERVADO),
+    entregados: contarEstado(beneficiarios, ESTADOS.ENTREGADO),
     duplicados: duplicados.size
   }), [beneficiarios, duplicados]);
 
   const beneficiariosFiltrados = useMemo(() => {
-    const termino = busqueda.trim().toLowerCase();
-
-    return beneficiarios.filter((beneficiario) => {
+    const porEstadoYTerritorio = beneficiarios.filter((beneficiario) => {
       const estado = normalizarEstado(beneficiario.estado);
       const coincideEstado =
         filtroEstado === 'todos' ||
         (filtroEstado === 'pendientes' && esPendiente(estado)) ||
-        (filtroEstado === 'validados' && estado === 'Validado') ||
-        (filtroEstado === 'observados' && esObservado(estado)) ||
-        (filtroEstado === 'entregados' && estado === 'Entregado') ||
+        (filtroEstado === 'validados' && estado === ESTADOS.VALIDADO) ||
+        (filtroEstado === 'observados' && estado === ESTADOS.OBSERVADO) ||
+        (filtroEstado === 'entregados' && estado === ESTADOS.ENTREGADO) ||
         (filtroEstado === 'duplicados' && duplicados.has(beneficiario.id));
       const coincideTerritorio =
         filtroTerritorio === 'todos' || beneficiario.territorio_id === filtroTerritorio;
-      const textoRegistro = [
-        beneficiario.nombres,
-        beneficiario.apellidos,
-        beneficiario.rut_menor,
-        beneficiario.nombre_adulto_responsable,
-        beneficiario.rut_adulto_responsable,
-        beneficiario.territorio_nombre
-      ].join(' ').toLowerCase();
-
-      return coincideEstado && coincideTerritorio && textoRegistro.includes(termino);
+      return coincideEstado && coincideTerritorio;
     });
+
+    return filtrarPorBusqueda(porEstadoYTerritorio, busqueda, ['territorio_nombre']);
   }, [beneficiarios, busqueda, duplicados, filtroEstado, filtroTerritorio]);
 
   const actualizarEstado = async (beneficiario, nuevoEstado) => {
@@ -141,13 +135,20 @@ export default function VistaOperador() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex justify-center items-center h-64">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#004A87]" />
-      </div>
-    );
-  }
+  const guardarEdicion = (actualizado) => {
+    setBeneficiarios((actuales) => reemplazarRegistro(actuales, actualizado));
+    setEditando(null);
+    setErrorAccion(null);
+    setMensajeExito(`Se actualizaron los datos de ${actualizado.nombres} ${actualizado.apellidos}.`);
+  };
+
+  const marcarEntregado = (beneficiarioId) => {
+    setBeneficiarios((actuales) => actuales.map((registro) =>
+      registro.id === beneficiarioId ? { ...registro, estado: ESTADOS.ENTREGADO } : registro
+    ));
+  };
+
+  if (loading) return <PantallaCarga />;
 
   if (errorCarga) {
     return (
@@ -175,7 +176,7 @@ export default function VistaOperador() {
       <section className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex flex-col md:flex-row justify-between gap-4">
         <div>
           <h2 className="text-3xl font-extrabold text-gray-900">Panel de Operador en Terreno</h2>
-          <p className="text-gray-500 mt-1">Revisa inscripciones, valida registros y marca observaciones.</p>
+          <p className="text-gray-500 mt-1">Revisa inscripciones, valida registros y entrega los regalos.</p>
         </div>
         <div className="flex items-center gap-3">
           <span className="text-sm font-semibold text-gray-700">{profile?.nombre_completo || 'Operador'}</span>
@@ -198,6 +199,28 @@ export default function VistaOperador() {
         ))}
       </section>
 
+      <nav className="flex gap-2 border-b border-gray-200" aria-label="Secciones del panel de operador">
+        {PESTANAS.map((opcion) => (
+          <button
+            key={opcion.id}
+            type="button"
+            onClick={() => setPestana(opcion.id)}
+            aria-current={pestana === opcion.id ? 'page' : undefined}
+            className={`px-5 py-3 -mb-px border-b-2 font-bold text-sm transition-colors ${
+              pestana === opcion.id
+                ? 'border-[#004A87] text-[#004A87]'
+                : 'border-transparent text-gray-500 hover:text-gray-800'
+            }`}
+          >
+            {opcion.etiqueta}
+          </button>
+        ))}
+      </nav>
+
+      {pestana === 'entrega' ? (
+        <PanelEntrega beneficiarios={beneficiarios} onEntregado={marcarEntregado} />
+      ) : (
+      <>
       <section className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-[1fr_260px] gap-3">
           <label className="sr-only" htmlFor="buscar-beneficiario">Buscar registros</label>
@@ -281,7 +304,8 @@ export default function VistaOperador() {
                 </tr>
               ) : beneficiariosFiltrados.map((beneficiario) => {
                 const estado = normalizarEstado(beneficiario.estado);
-                const esEntregado = estado === 'Entregado';
+                const esEntregado = estado === ESTADOS.ENTREGADO;
+                const esObservado = estado === ESTADOS.OBSERVADO;
                 const estaActualizando = registroActualizando === beneficiario.id;
                 const duplicado = duplicados.get(beneficiario.id);
 
@@ -309,36 +333,35 @@ export default function VistaOperador() {
                     </td>
                     <td className="px-5 py-4 text-sm text-gray-600">{formatearFecha(beneficiario.created_at)}</td>
                     <td className="px-5 py-4">
-                      <span className={`inline-flex px-3 py-1 rounded-full border text-xs font-bold ${clasesEstado(estado)}`}>
-                        {estado}
-                      </span>
+                      <EstadoBadge estado={estado} />
                     </td>
                     <td className="px-5 py-4">
                       {esEntregado ? (
                         <span className="text-xs text-gray-500">Registro cerrado</span>
                       ) : (
                         <div className="flex flex-col gap-2 min-w-32">
-                          {estado !== 'Validado' && (
+                          {estado !== ESTADOS.VALIDADO && (
                             <button
-                              onClick={() => actualizarEstado(beneficiario, 'Validado')}
+                              onClick={() => actualizarEstado(beneficiario, ESTADOS.VALIDADO)}
                               disabled={registroActualizando !== null}
                               className="px-3 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-bold disabled:opacity-50"
                             >
-                              {estaActualizando ? 'Guardando...' : esObservado(estado) ? 'Validar revisión' : 'Validar'}
+                              {estaActualizando ? 'Guardando...' : esObservado ? 'Validar revisión' : 'Validar'}
                             </button>
                           )}
-                          {!esObservado(estado) && (
+                          {!esObservado && (
                             <button
-                              onClick={() => actualizarEstado(beneficiario, 'Observado')}
+                              onClick={() => actualizarEstado(beneficiario, ESTADOS.OBSERVADO)}
                               disabled={registroActualizando !== null}
                               className="px-3 py-2 rounded-lg bg-red-100 hover:bg-red-200 text-red-800 text-xs font-bold disabled:opacity-50"
                             >
                               {estaActualizando ? 'Guardando...' : 'Marcar observado'}
                             </button>
                           )}
-                          {estado === 'Validado' && (
+                          {estado === ESTADOS.VALIDADO && (
                             <span className="text-xs text-green-700 font-semibold">Revisión completada</span>
                           )}
+                          <BotonEditar onClick={() => setEditando(beneficiario)} disabled={registroActualizando !== null} />
                         </div>
                       )}
                     </td>
@@ -349,6 +372,16 @@ export default function VistaOperador() {
           </table>
         </div>
       </section>
+      </>
+      )}
+
+      {editando && (
+        <ModalEditarBeneficiario
+          beneficiario={editando}
+          onGuardado={guardarEdicion}
+          onCerrar={() => setEditando(null)}
+        />
+      )}
     </div>
   );
 }

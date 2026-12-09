@@ -1,106 +1,105 @@
-import { supabase } from "../lib/supabaseClient";
+import { supabase } from '../lib/supabaseClient';
+import { formatearRut } from '../utils/rutUtils';
+
+const TAMANO_PAGINA = 1000; // Límite máximo de filas por consulta en Supabase.
 
 export const beneficiariosService = {
-    // LISTAR: Obtiene beneficiarios visibles según las políticas RLS; la paginación evita el límite máximo por consulta de Supabase.
+  // Obtiene los beneficiarios visibles según las políticas RLS (el dirigente solo ve su territorio),
+  // paginando para superar el límite de filas por consulta.
+  async getBeneficiarios({ columnas = '*', territorioId = null } = {}) {
+    const beneficiarios = [];
 
-    async getBeneficiarios() {
-        const pageSize = 1000;
-        const beneficiarios = [];
-        let desde = 0;
+    for (let desde = 0; ; desde += TAMANO_PAGINA) {
+      let consulta = supabase
+        .from('beneficiarios')
+        .select(columnas)
+        .order('id', { ascending: true })
+        .range(desde, desde + TAMANO_PAGINA - 1);
+      if (territorioId) consulta = consulta.eq('territorio_id', territorioId);
 
-        while (true) {
-            const { data, error } = await supabase
-                .from('beneficiarios')
-                .select('*')
-                .order('id', { ascending: true })
-                .range(desde, desde + pageSize - 1);
+      const { data, error } = await consulta;
+      if (error) {
+        throw new Error(`Error al obtener la lista de beneficiarios: ${error.message}`);
+      }
 
-            if (error) {
-                console.error('Error al obtener la lista de beneficiarios:', error.message);
-                throw new Error(`Error al obtener la lista de beneficiarios: ${error.message}`);
-            }
-
-            beneficiarios.push(...data);
-            if (data.length < pageSize) break;
-            desde += pageSize;
-        }
-
-        return beneficiarios;
-    },
-
-    // BUSCAR: Buscar a un menor o tutor por RUT o nombre en tiempo real desde la tabla 'beneficiarios'. Retorna un array de objetos con todods los campos. RLS de supabase, si el usuario es 'Dirigente de Juta de Vecinos', solo podrá ver los beneficiarios asociados a su territorio_id. Si el usuario es 'Administrador Municipal' o 'Operador Municipal', podrá ver todos los beneficiarios.
-    // @param {string} termino - RUT o nombre del menor o tutor a buscar.
-
-    async buscarBeneficiarios(termino) {
-        if (!termino || termino.trim() === '') {
-            return this.getBeneficiarios(); // Si el término de búsqueda está vacío, retorna todos los beneficiarios
-        }
-
-        const busqueda = `%${termino.trim()}%`;
-
-        const { data, error } = await supabase
-            .from('beneficiarios')
-            .select(`*`)
-            .or(`rut_menor.ilike.${busqueda},nombres.ilike.${busqueda},apellidos.ilike.${busqueda},rut_adulto_responsable.ilike.${busqueda},nombre_adulto_responsable.ilike.${busqueda}`)
-            .order('created_at', { ascending: false });
-
-        if (error) {
-            console.log('Error al buscar beneficiarios:', error.message);
-            throw new Error('Error al buscar beneficiarios');
-        }
-
-        return data;
-    },
-
-    // INSERTAR: Agrega un nuevo beneficiario a la tabla 'beneficiarios'. Incluye la deteccion de duplicados via la restriccion de UNIQUE(rut_menor) en la tabla 'beneficiarios'. Retorna el objeto del beneficiario insertado con los campos: id, rut_menor, nombres, apellidos, fecha_nacimiento, edad, rut_adulto_responsable, nombre_adulto_responsable
-    // @param {Object} beneficiario
-
-async crearBeneficiario(datosMenor) {
-        const { 
-            rut_menor,
-            nombres,
-            apellidos,
-            fecha_nacimiento,
-            edad, // <-- Agregado
-            rango_etario,
-            sexo,
-            rut_adulto_responsable,
-            nombre_adulto_responsable,
-            territorio_id // <-- Agregado
-        } = datosMenor;
-
-        const { data, error } = await supabase
-            .from('beneficiarios')
-            .insert([{
-                rut_menor,
-                nombres,
-                apellidos,
-                fecha_nacimiento,
-                edad, // <-- Agregado
-                rango_etario,
-                sexo,
-                rut_adulto_responsable,
-                nombre_adulto_responsable,
-                territorio_id // <-- Agregado
-            }])
-            .select()
-            .single();
-
-        if (error) {
-            // Codigo de error de PostgreSQL para clave duplicada (violación de restricción UNIQUE)
-            if (error.code === '23505') {
-                throw new Error('El RUT ${rut_menor} del menor ya está registrado.');
-            }
-
-            // Violacion de politicas RLS o permisos
-            if (error.code === '42501') {
-                throw new Error('No tienes permisos para crear un beneficiario en este territorio.');
-            }
-            // Otros errores
-            console.log('Error al crear beneficiario:', error.message);
-            throw new Error(`Error de Supabase: ${error.message}`);
-        }
-
-        return data;
+      beneficiarios.push(...data);
+      if (data.length < TAMANO_PAGINA) break;
     }
+
+    return beneficiarios;
+  },
+
+  // Inserta un beneficiario. La base de datos asigna estado, created_by, edad y rango etario,
+  // y rechaza RUT duplicados aunque se escriban con otro formato.
+  async crearBeneficiario(datos) {
+    const rutMenor = formatearRut(datos.rut_menor);
+
+    const { data, error } = await supabase
+      .from('beneficiarios')
+      .insert({
+        rut_menor: rutMenor,
+        nombres: datos.nombres.trim(),
+        apellidos: datos.apellidos.trim(),
+        fecha_nacimiento: datos.fecha_nacimiento,
+        edad: datos.edad,
+        rango_etario: datos.rango_etario,
+        sexo: datos.sexo,
+        rut_adulto_responsable: formatearRut(datos.rut_adulto_responsable),
+        nombre_adulto_responsable: datos.nombre_adulto_responsable.trim(),
+        territorio_id: datos.territorio_id
+      })
+      .select()
+      .single();
+
+    if (error) {
+      if (error.code === '42501') {
+        throw new Error('No tienes permisos para crear un beneficiario en este territorio.');
+      }
+      throw new Error(mensajeErrorDatos(error, rutMenor, 'No se pudo registrar al beneficiario'));
+    }
+
+    return data;
+  },
+
+  // Corrige los datos personales mediante la función segura de la base de datos, que valida
+  // permisos por rol y territorio, y bloquea los registros ya entregados.
+  async actualizarBeneficiario(beneficiarioId, datos) {
+    const rutMenor = formatearRut(datos.rut_menor);
+
+    const { data, error } = await supabase.rpc('actualizar_beneficiario', {
+      p_beneficiario_id: beneficiarioId,
+      p_rut_menor: rutMenor,
+      p_nombres: datos.nombres.trim(),
+      p_apellidos: datos.apellidos.trim(),
+      p_fecha_nacimiento: datos.fecha_nacimiento,
+      p_sexo: datos.sexo,
+      p_rut_adulto_responsable: formatearRut(datos.rut_adulto_responsable),
+      p_nombre_adulto_responsable: datos.nombre_adulto_responsable.trim()
+    });
+
+    if (error) {
+      if (error.code === 'PGRST202' || error.code === '42883') {
+        throw new Error('Falta aplicar la migración de edición de beneficiarios en Supabase.');
+      }
+      if (error.code === '42501') throw new Error(error.message);
+      if (error.code === 'P0002') {
+        throw new Error('El registro ya no existe. Actualiza la lista e inténtalo nuevamente.');
+      }
+      if (error.code === '55000') {
+        throw new Error('No se puede modificar un registro ya entregado.');
+      }
+      throw new Error(mensajeErrorDatos(error, rutMenor, 'No se pudo actualizar al beneficiario'));
+    }
+
+    return data;
+  }
 };
+
+function mensajeErrorDatos(error, rutMenor, prefijo) {
+  if (error.code === '23505') return `El RUT ${rutMenor} del menor ya está registrado.`;
+  if (error.code === '22023') return error.message;
+  if (error.code === '23514') {
+    return 'Los datos no cumplen las reglas del beneficio (edad máxima 10 años y campos válidos).';
+  }
+  return `${prefijo}: ${error.message}`;
+}

@@ -1,52 +1,36 @@
-// Contiene las llamadas directas a la API de Supabase.
-
 import { supabase } from '../lib/supabaseClient';
 
+const MENSAJES_AUTH = {
+  invalid_credentials: 'Credenciales inválidas. Revisa correo y contraseña.',
+  email_not_confirmed: 'Debes confirmar tu correo antes de ingresar.',
+  over_request_rate_limit: 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'
+};
+
 export const authService = {
-// Inicia Sesion con correo y contraseña en Supabase auth
-
   async login(email, password) {
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email,
-      password
-    });
-
+    const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
     if (error) {
-      throw new Error(error.message);
+      throw new Error(MENSAJES_AUTH[error.code] || 'No se pudo iniciar sesión. Inténtalo nuevamente.');
     }
-
-    return data; // Retorna el objeto de usuario autenticado
+    return data;
   },
 
-  // Cierra la sesion activa
   async logout() {
-      const { error } = await supabase.auth.signOut();
-      if (error) {
-        throw new Error(error.message);
-      }
+    const { error } = await supabase.auth.signOut();
+    if (error) throw new Error(error.message);
   },
 
-  // Obtiene el perfil extendido del usuario autenticado desde la tabla 'perfiles' Retorna el rol ('Administrador Municipal', 'Operador Municipal', 'Dirigente de Junta de Vecinos')y el territorio_id asignado.
-
+  // Perfil del usuario autenticado: rol, nombre y territorio asignado (si corresponde).
   async getUserProfile(userId) {
-      if (!userId) {return null;} // Verificar si userId es nulo o indefinido
+    if (!userId) return null;
 
-      const { data, error } = await supabase
-          .from('perfiles')
-          .select('id, rol, nombre_completo, territorio_id')
-          .eq('id', userId)
-          .maybeSingle();
+    const { data, error } = await supabase
+      .from('perfiles')
+      .select('id, rol, nombre_completo, territorio_id, territorio:territorios(nombre_jjvv, numero_territorio)')
+      .eq('id', userId)
+      .maybeSingle();
 
-      if (error) {
-          console.error('Error al obtener el perfil del usuario:', error.message);
-          return null;
-      }
-
-      // Verificar si la cuenta esta activa
-      // if (data && !data.activo) { // Suponiendo que hay un campo 'activo' en la tabla 'perfiles'
-      //     throw new Error('La cuenta del usuario no está activa.');
-      // }
-      
-      return data;
-    }
+    if (error) throw new Error(error.message);
+    return data;
+  }
 };

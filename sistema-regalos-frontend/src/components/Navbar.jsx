@@ -57,9 +57,9 @@ export const Navbar = () => {
               }}>
                 {profile?.rol || 'Usuario'}
               </span>
-              {profile?.territorios?.nombre && (
+              {profile?.territorio?.nombre_jjvv && (
                 <span style={{ marginLeft: '6px' }}>
-                  • {profile.territorios.nombre}
+                  • {profile.territorio.nombre_jjvv}
                 </span>
               )}
             </div>
