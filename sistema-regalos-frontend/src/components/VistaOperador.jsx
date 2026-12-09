@@ -6,6 +6,7 @@ import { ESTADOS } from '../constants/dominio';
 import { EstadoBadge } from './EstadoBadge';
 import { BotonEditar } from './BotonEditar';
 import { ModalEditarBeneficiario } from './ModalEditarBeneficiario';
+import { ModalEnviarQR } from './ModalEnviarQR';
 import { PanelEntrega } from './PanelEntrega';
 import { PantallaCarga } from './Spinner';
 
@@ -39,6 +40,7 @@ export default function VistaOperador() {
   const [filtroTerritorio, setFiltroTerritorio] = useState('todos');
   const [pestana, setPestana] = useState('revision');
   const [editando, setEditando] = useState(null);
+  const [enviandoQr, setEnviandoQr] = useState(null);
 
   useEffect(() => {
     let activo = true;
@@ -128,6 +130,8 @@ export default function VistaOperador() {
         registro.id === beneficiario.id ? { ...registro, estado: nuevoEstado } : registro
       ));
       setMensajeExito(`${beneficiario.nombres} ${beneficiario.apellidos}: estado actualizado a ${nuevoEstado}.`);
+      // Al validar se genera el QR de retiro para enviarlo al tutor.
+      if (nuevoEstado === ESTADOS.VALIDADO) setEnviandoQr({ ...beneficiario, estado: nuevoEstado });
     } catch (err) {
       setErrorAccion(err.message);
     } finally {
@@ -359,7 +363,17 @@ export default function VistaOperador() {
                             </button>
                           )}
                           {estado === ESTADOS.VALIDADO && (
-                            <span className="text-xs text-green-700 font-semibold">Revisión completada</span>
+                            <>
+                              <span className="text-xs text-green-700 font-semibold">Revisión completada</span>
+                              <button
+                                type="button"
+                                onClick={() => setEnviandoQr(beneficiario)}
+                                disabled={registroActualizando !== null}
+                                className="px-3 py-2 rounded-lg bg-[#004A87] hover:bg-blue-800 text-white text-xs font-bold disabled:opacity-50"
+                              >
+                                Enviar QR
+                              </button>
+                            </>
                           )}
                           <BotonEditar onClick={() => setEditando(beneficiario)} disabled={registroActualizando !== null} />
                         </div>
@@ -382,6 +396,8 @@ export default function VistaOperador() {
           onCerrar={() => setEditando(null)}
         />
       )}
+
+      {enviandoQr && <ModalEnviarQR beneficiario={enviandoQr} onCerrar={() => setEnviandoQr(null)} />}
     </div>
   );
 }

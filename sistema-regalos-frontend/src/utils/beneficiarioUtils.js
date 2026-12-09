@@ -21,7 +21,8 @@ const contarPorClave = (registros, obtenerClave) => {
 // Campos editables de un beneficiario (formulario de inscripción y edición).
 export const FORMULARIO_VACIO = Object.freeze({
   rut_menor: '', nombres: '', apellidos: '', fecha_nacimiento: '',
-  sexo: '', rut_adulto_responsable: '', nombre_adulto_responsable: ''
+  sexo: '', rut_adulto_responsable: '', nombre_adulto_responsable: '',
+  correo_adulto_responsable: '', telefono_adulto_responsable: ''
 });
 
 export const datosFormulario = (beneficiario) =>

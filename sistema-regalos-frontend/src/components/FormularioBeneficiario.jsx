@@ -3,6 +3,7 @@ import { useId, useState } from 'react';
 import { EDAD_MAXIMA_BENEFICIO } from '../constants/dominio';
 import { FORMULARIO_VACIO, calcularEdadYRango, esNombreValido } from '../utils/beneficiarioUtils';
 import { formatearRut, validarRut } from '../utils/rutUtils';
+import { esCorreoValido, formatearCelular, normalizarCelular } from '../utils/contactoUtils';
 
 const CAMPOS_NOMBRE = [
   { campo: 'nombres', etiqueta: 'Nombres del menor' },
@@ -30,7 +31,10 @@ const hoyIso = () => {
  */
 export function FormularioBeneficiario({ valoresIniciales = FORMULARIO_VACIO, onGuardar, onCancelar, textoBoton = 'Guardar Registro' }) {
   const id = useId();
-  const [formData, setFormData] = useState(valoresIniciales);
+  const [formData, setFormData] = useState(() => ({
+    ...valoresIniciales,
+    telefono_adulto_responsable: formatearCelular(valoresIniciales.telefono_adulto_responsable)
+  }));
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState(null);
 
@@ -47,6 +51,11 @@ export function FormularioBeneficiario({ valoresIniciales = FORMULARIO_VACIO, on
     }
     if (!validarRut(formData.rut_menor)) return setError('El RUT del menor es inválido.');
     if (!validarRut(formData.rut_adulto_responsable)) return setError('El RUT del adulto responsable es inválido.');
+    if (!esCorreoValido(formData.correo_adulto_responsable)) {
+      return setError('El correo del adulto responsable es inválido.');
+    }
+    const celular = normalizarCelular(formData.telefono_adulto_responsable);
+    if (!celular) return setError('El celular del adulto responsable es inválido. Usa el formato +56 9 1234 5678.');
 
     const edadYRango = calcularEdadYRango(formData.fecha_nacimiento);
     if (!edadYRango) {
@@ -55,7 +64,13 @@ export function FormularioBeneficiario({ valoresIniciales = FORMULARIO_VACIO, on
 
     setGuardando(true);
     try {
-      await onGuardar({ ...formData, edad: edadYRango.edad, rango_etario: edadYRango.rango });
+      await onGuardar({
+        ...formData,
+        correo_adulto_responsable: formData.correo_adulto_responsable.trim().toLowerCase(),
+        telefono_adulto_responsable: celular,
+        edad: edadYRango.edad,
+        rango_etario: edadYRango.rango
+      });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -141,6 +156,17 @@ export function FormularioBeneficiario({ valoresIniciales = FORMULARIO_VACIO, on
                 <label htmlFor={`${id}-nombre_adulto_responsable`} className={LABEL_CLASS}>Nombre Completo</label>
                 {inputNombre('nombre_adulto_responsable', 'Ej. María Soto González')}
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor={`${id}-correo`} className={LABEL_CLASS}>Correo electrónico</label>
+                  <input id={`${id}-correo`} type="email" required autoComplete="off" placeholder="nombre@correo.cl" value={formData.correo_adulto_responsable} onChange={(e) => actualizarCampo('correo_adulto_responsable', e.target.value)} className={INPUT_CLASS} />
+                </div>
+                <div>
+                  <label htmlFor={`${id}-celular`} className={LABEL_CLASS}>Celular (WhatsApp)</label>
+                  <input id={`${id}-celular`} type="tel" required autoComplete="off" inputMode="tel" placeholder="+56 9 1234 5678" value={formData.telefono_adulto_responsable} onChange={(e) => actualizarCampo('telefono_adulto_responsable', e.target.value)} className={INPUT_CLASS} />
+                </div>
+              </div>
+              <p className="text-xs text-gray-500">Al validar la inscripción, el código QR para retirar el regalo se envía a este correo o WhatsApp.</p>
             </div>
           </div>
 

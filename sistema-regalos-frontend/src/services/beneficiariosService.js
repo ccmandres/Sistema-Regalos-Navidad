@@ -46,6 +46,8 @@ export const beneficiariosService = {
         sexo: datos.sexo,
         rut_adulto_responsable: formatearRut(datos.rut_adulto_responsable),
         nombre_adulto_responsable: datos.nombre_adulto_responsable.trim(),
+        correo_adulto_responsable: datos.correo_adulto_responsable,
+        telefono_adulto_responsable: datos.telefono_adulto_responsable,
         territorio_id: datos.territorio_id
       })
       .select()
@@ -74,12 +76,14 @@ export const beneficiariosService = {
       p_fecha_nacimiento: datos.fecha_nacimiento,
       p_sexo: datos.sexo,
       p_rut_adulto_responsable: formatearRut(datos.rut_adulto_responsable),
-      p_nombre_adulto_responsable: datos.nombre_adulto_responsable.trim()
+      p_nombre_adulto_responsable: datos.nombre_adulto_responsable.trim(),
+      p_correo_adulto_responsable: datos.correo_adulto_responsable,
+      p_telefono_adulto_responsable: datos.telefono_adulto_responsable
     });
 
     if (error) {
       if (error.code === 'PGRST202' || error.code === '42883') {
-        throw new Error('Falta aplicar la migración de edición de beneficiarios en Supabase.');
+        throw new Error('Falta aplicar la migración del código QR (20261209000000) en Supabase.');
       }
       if (error.code === '42501') throw new Error(error.message);
       if (error.code === 'P0002') {

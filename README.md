@@ -57,3 +57,13 @@ Aplica `supabase/migrations/20261208000100_edicion_beneficiarios.sql` después d
 | Dirigente de Junta de Vecinos | Solo su territorio | Vuelve a `Registrado` para una nueva revisión |
 
 Un registro `Entregado` no se puede editar.
+
+## Código QR para retirar el regalo
+
+Aplica `supabase/migrations/20261209000000_codigo_qr_entrega.sql` después de las migraciones anteriores.
+
+1. **Inscripción:** se piden el correo y el celular (WhatsApp) del adulto responsable, ambos obligatorios. En ese momento la base de datos crea un código secreto para el beneficiario (tabla `codigos_qr`, sin acceso directo desde la app).
+2. **Validación:** cuando el operador valida al beneficiario, se abre una ventana con el QR y los botones **Enviar por WhatsApp** y **Enviar por correo**. Cada botón abre la aplicación con el mensaje listo, que incluye un enlace (`/#qr=…`) que muestra el QR en el teléfono del tutor. El botón **Enviar QR** de la tabla permite reenviarlo. El código solo se obtiene para beneficiarios `Validado`.
+3. **Entrega:** en la pestaña *Entrega de regalos*, el operador escanea el QR con la cámara (requiere HTTPS) y confirma la cédula. Si el QR no funciona, la opción **buscar por RUT** sigue disponible, con el motivo obligatorio. La entrega queda registrada como `QR` o `RUT_MANUAL`.
+
+La función `registrar_entrega` verifica que el código corresponda al beneficiario y es la única vía para registrar entregas. Si cambia el RUT del adulto responsable, el QR enviado antes deja de servir y hay que reenviarlo.

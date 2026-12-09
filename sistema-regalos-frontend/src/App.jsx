@@ -6,6 +6,8 @@ import VistaAdmin from './components/VistaAdmin';
 import VistaOperador from './components/VistaOperador';
 import { Spinner } from './components/Spinner';
 import { ROLES } from './constants/dominio';
+import { PaginaQR } from './pages/PaginaQR';
+import { codigoDesdeHash } from './utils/qrUtils';
 
 const VISTAS_POR_ROL = {
   [ROLES.DIRIGENTE]: VistaDirigente,
@@ -15,6 +17,10 @@ const VISTAS_POR_ROL = {
 
 export default function App() {
   const { user, profile, loading } = useAuth();
+
+  // Enlace público enviado al tutor: muestra el QR sin iniciar sesión.
+  const codigoQr = codigoDesdeHash();
+  if (codigoQr) return <PaginaQR codigo={codigoQr} />;
 
   if (loading) {
     return (

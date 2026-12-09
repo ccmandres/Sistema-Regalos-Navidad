@@ -3,6 +3,8 @@ import { ESTADOS_REVISION } from '../constants/dominio';
 import { adminService } from './adminService';
 import { beneficiariosService } from './beneficiariosService';
 
+const MENSAJE_FALTA_MIGRACION = 'Falta aplicar la migración del código QR (20261209000000) en Supabase.';
+
 export const operadorService = {
   async obtenerBeneficiarios() {
     const [beneficiarios, territorios] = await Promise.all([
@@ -52,20 +54,20 @@ export const operadorService = {
     return data;
   },
 
-  // Registra la entrega del regalo. La base de datos exige rol operador y beneficiario Validado,
-  // asigna quién entrega y la fecha, y deja al beneficiario en estado 'Entregado'.
-  async registrarEntrega(beneficiarioId, { metodoValidacion = 'RUT_MANUAL', observaciones = '' } = {}) {
-    const { data, error } = await supabase
-      .from('entregas')
-      .insert({
-        beneficiario_id: beneficiarioId,
-        metodo_validacion: metodoValidacion,
-        observaciones: observaciones.trim() || null
-      })
-      .select('id, fecha_entrega, metodo_validacion, observaciones')
-      .single();
+
+  // Registra la entrega mediante la función segura de la base de datos: exige rol operador,
+  // beneficiario Validado y, si el método es QR, que el código corresponda al beneficiario.
+  // La base asigna quién entrega y la fecha, y deja al beneficiario en estado 'Entregado'.
+  async registrarEntrega(beneficiarioId, { metodoValidacion, codigoQr = null, observaciones = '' }) {
+    const { data, error } = await supabase.rpc('registrar_entrega', {
+      p_beneficiario_id: beneficiarioId,
+      p_metodo: metodoValidacion,
+      p_codigo_qr: codigoQr,
+      p_observaciones: observaciones.trim() || null
+    });
 
     if (error) {
+      if (error.code === 'PGRST202' || error.code === '42883') throw new Error(MENSAJE_FALTA_MIGRACION);
       if (error.code === '42501') {
         throw new Error('Solo una cuenta Operador Municipal puede registrar entregas.');
       }
@@ -75,6 +77,7 @@ export const operadorService = {
       if (error.code === 'P0002') {
         throw new Error('El registro ya no existe. Actualiza la lista e inténtalo nuevamente.');
       }
+      if (error.code === '22023') throw new Error(error.message);
       if (error.code === '23514') {
         throw new Error('Las observaciones no pueden superar los 500 caracteres.');
       }
@@ -92,6 +95,38 @@ export const operadorService = {
       .maybeSingle();
 
     if (error) throw new Error(`No se pudo consultar la entrega: ${error.message}`);
+    return data;
+  },
+
+  // Código secreto del QR de retiro. La base solo lo entrega para beneficiarios Validados.
+  async obtenerCodigoQr(beneficiarioId) {
+    const { data, error } = await supabase.rpc('obtener_codigo_qr', { p_beneficiario_id: beneficiarioId });
+
+    if (error) {
+      if (error.code === 'PGRST202' || error.code === '42883') throw new Error(MENSAJE_FALTA_MIGRACION);
+      if (error.code === '55000') {
+        throw new Error('El código QR solo está disponible para beneficiarios validados.');
+      }
+      if (error.code === '42501' || error.code === 'P0002') throw new Error(error.message);
+      throw new Error(`No se pudo obtener el código QR: ${error.message}`);
+    }
+
+    return data;
+  },
+
+  // Identifica al beneficiario a partir del contenido leído en el QR.
+  async buscarPorCodigoQr(contenido) {
+    const { data, error } = await supabase.rpc('buscar_beneficiario_por_qr', { p_codigo: contenido });
+
+    if (error) {
+      if (error.code === 'PGRST202' || error.code === '42883') throw new Error(MENSAJE_FALTA_MIGRACION);
+      if (error.code === 'P0002') {
+        throw new Error('El código QR no corresponde a ningún beneficiario. Busca por RUT si el código no funciona.');
+      }
+      if (error.code === '42501') throw new Error(error.message);
+      throw new Error(`No se pudo leer el código QR: ${error.message}`);
+    }
+
     return data;
   }
 };
